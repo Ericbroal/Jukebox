@@ -67,11 +67,17 @@ dialog .swatches button{width:40px;height:40px;margin:0;padding:0;border-radius:
 dialog .swatches button[aria-pressed=true]{border:3px solid #fff;box-shadow:0 0 0 2px #000 inset}
 dialog select,dialog input[type=color]{display:block;width:100%;box-sizing:border-box;background:var(--bg);border:0;border-radius:10px;padding:10px;margin-top:6px;min-height:42px}
 dialog .opt{display:block;margin-top:12px;font-size:14px;color:var(--dim)}
+#find{width:100%;height:100%;max-width:640px;max-height:100%;margin:auto;border:0;border-radius:0;padding:max(14px,env(safe-area-inset-top,0px)) 16px calc(16px + env(safe-area-inset-bottom,0px));box-sizing:border-box;background:var(--bg)}
+#find[open]{display:flex;flex-direction:column;gap:10px}
+#find .bar{display:flex;gap:8px}#find input{margin:0;flex:1;min-width:0;background:var(--card);font-size:16px}#find .bar button{width:auto;margin:0;padding:8px 14px}
+#results{flex:1;overflow-y:auto;min-height:0}#results .row button{width:auto;margin:0;flex:none;background:var(--card)}
+#results .row button.song{flex:1;min-width:0;background:none;padding:8px 0}
+#fnote{font-size:13px;color:var(--dim)}
 </style>
 </head><body>
 <div id="app">
 <header><h1 id="name">Pocket Jukebox</h1><div class="head"><button id="custom" class="pill" aria-label="Customize">⚙︎</button><label class="add">+ Add music<input id="file" type="file" multiple accept="audio/*,.mp3,.m4a,.aac,.wav,.flac"></label></div></header>
-<div id="tools"><input id="q" type="search" placeholder="Search songs or artists" aria-label="Search"><div id="chips"></div><div id="note" role="status"></div></div>
+<div id="tools"><button id="findbtn" class="pill">🔎 Find free music to download</button><input id="q" type="search" placeholder="Search my songs" aria-label="Search my songs"><div id="chips"></div><div id="note" role="status"></div></div>
 <main id="list"></main>
 <div id="player">
   <div id="now"><div id="nart" class="art">♪</div><div class="t"><div id="ntitle">Nothing playing</div><small id="nartist">Tap a song to start</small></div></div>
@@ -80,7 +86,10 @@ dialog .opt{display:block;margin-top:12px;font-size:14px;color:var(--dim)}
   <div id="ctl"><button class="mode" id="shuf">Shuffle</button><button id="prev" aria-label="Previous">⏮︎</button><button id="play" aria-label="Play">▶︎</button><button id="next" aria-label="Next">⏭︎</button><button class="mode" id="rep">Repeat</button></div>
 </div>
 </div>
+<dialog id="find"><div class="bar"><input id="fq" type="search" enterkeyhint="search" placeholder="Song, artist or style" aria-label="Find free music"><button id="fgo">Search</button><button id="fclose">Close</button></div>
+<div id="fnote" role="status"></div><div id="results"></div></dialog>
 <dialog id="dlg"></dialog>
+<audio id="pre"></audio>
 <audio id="au" preload="auto"></audio>
 <script src="jsmediatags.min.js"></script>
 <script>
@@ -228,6 +237,42 @@ function customize(){const d=$('dlg'),out=[el('strong','','Make it yours')];
   const reset=el('button','','Reset to default'),done=el('button','','Done');reset.onclick=()=>{look={...DEF};keep();modes();render();d.close()};done.onclick=()=>d.close();out.push(reset,done);
   d.replaceChildren(...out);d.showModal()}
 $('custom').onclick=customize;apply();modes();lockButtons();
+/* find free music: Internet Archive, limited to Creative Commons, netlabel and live-concert uploads */
+const pre=$('pre'),IA='https://archive.org/';let ask=0,playingBtn=null;
+const fnote=m=>$('fnote').textContent=m,one=v=>Array.isArray(v)?v[0]:v;
+const json=async u=>{const r=await fetch(u);if(!r.ok)throw 0;return r.json()};
+function stopPre(){pre.pause();if(playingBtn)playingBtn.textContent='Preview';playingBtn=null}
+pre.onended=stopPre;au.addEventListener('play',stopPre);
+function item(title,sub,onTap){const r=el('div','row'),m=el('button','song'),t=el('div','t');t.append(el('div','',title),el('small','',sub));m.append(el('div','art','♪'),t);if(onTap)m.onclick=onTap;r.append(m);return r}
+async function search(){const words=$('fq').value.replace(/[^\p{L}\p{N}' ]/gu,' ').split(/\s+/).filter(w=>w&&!/^(AND|OR|NOT)$/.test(w));if(!words.length)return;const my=++ask;stopPre();fnote('Searching…');$('results').replaceChildren();$('fq').blur();
+  const q='('+words.join(' AND ')+') AND mediatype:(audio OR etree) AND (licenseurl:*creativecommons* OR collection:netlabels OR collection:etree)';
+  try{const d=await json(IA+'advancedsearch.php?q='+encodeURIComponent(q)+'&fl[]=identifier&fl[]=title&fl[]=creator&sort[]=downloads+desc&rows=30&output=json');if(my!==ask)return;const found=d.response.docs;
+    fnote(found.length?'Tap a result to see its songs.':'No free music matched. Try fewer words, or a style like “lofi”.');
+    for(const x of found)$('results').append(item(one(x.title)||x.identifier,one(x.creator)||'Unknown artist',()=>openItem(x)))}
+  catch(e){if(my===ask)fnote('Could not search. Check your internet. This only works in the Home Screen app, not inside Claude.')}}
+async function openItem(x){const my=++ask;stopPre();fnote('Loading songs…');
+  try{const d=await json(IA+'metadata/'+encodeURIComponent(x.identifier));if(my!==ask)return;
+    const tracks=(d.files||[]).filter(f=>/\.mp3$/i.test(f.name)&&!/_64kb|_sample/i.test(f.name)),meta=d.metadata||{};
+    const back=el('button','pill','‹ Back to results');back.onclick=search;const box=$('results');box.replaceChildren(back);box.scrollTop=0;
+    fnote(tracks.length?(one(meta.licenseurl)?'License: '+one(meta.licenseurl).replace(/^https?:\/\//,''):'Shared on the Internet Archive for free listening.'):'No downloadable songs here. Try another result.');
+    for(const f of tracks){const title=one(f.title)||f.name.replace(/^.*\//,'').replace(/\.mp3$/i,''),artist=one(f.artist)||one(f.creator)||one(meta.creator)||'Unknown artist';
+      const path=encodeURIComponent(x.identifier)+'/'+f.name.split('/').map(encodeURIComponent).join('/'),key='ia:'+x.identifier+'/'+f.name;
+      const r=item(title,artist+(f.size?' · '+(f.size/1048576).toFixed(1)+' MB':'')),hear=el('button','pill','Preview'),get=el('button','pill',songs.some(s=>s.file===key)?'Add to…':'Download');
+      hear.onclick=()=>{if(playingBtn===hear)return stopPre();stopPre();au.pause();pre.src=IA+'download/'+path;playingBtn=hear;hear.textContent='Stop';pre.play().catch(()=>{stopPre();fnote('That preview would not play.')})};
+      get.onclick=()=>chooseList(title,listId=>download(get,{key,path,title,artist},listId));r.append(hear,get);box.append(r)}}
+  catch(e){if(my===ask)fnote('Could not load those songs. Try again.')}}
+function chooseList(title,then){sheet('Save “'+title+'” to…',[['All songs only',()=>then(null)],...lists.map(l=>[l.name,()=>then(l.id)]),['New playlist',()=>{const n=field('','Playlist name');form('New playlist',[n],'Create and download',()=>{const v=n.value.trim();if(!v){n.focus();return false}const l={id:'l'+Date.now(),name:v,art:null,ids:[]};lists.push(l);save('lists',l);then(l.id)})}]])}
+async function download(btn,t,listId){if(btn.disabled)return;btn.disabled=true;btn.textContent='Downloading…';
+  try{let song=songs.find(s=>s.file===t.key);
+    if(!song){let r=await fetch(IA+'cors/'+t.path).catch(()=>null);if(!r||!r.ok)r=await fetch(IA+'download/'+t.path);if(!r.ok)throw 0;const buf=await r.arrayBuffer();
+      song={id:Date.now().toString(36)+Math.random().toString(36).slice(2),file:t.key,size:buf.byteLength,type:'audio/mpeg',title:t.title,artist:t.artist,art:null,fav:false,added:Date.now()};
+      if(db)await tx(['songs','audio'],x=>{x.objectStore('audio').put(buf,song.id);x.objectStore('songs').put(song)});else mem.set(song.id,buf);songs.push(song)}
+    const l=lists.find(x=>x.id===listId);if(l&&!l.ids.includes(song.id)){l.ids.push(song.id);await save('lists',l)}
+    btn.textContent='Saved ✓';fnote('Saved'+(l?' to '+l.name:'')+'.');render();prepare()}
+  catch(e){btn.textContent='Try again';fnote('Download failed. Check your internet and storage space.')}
+  btn.disabled=false}
+$('findbtn').onclick=()=>$('find').showModal();$('fclose').onclick=()=>{stopPre();$('find').close()};$('find').onclose=stopPre;
+$('fgo').onclick=search;$('fq').onkeydown=e=>{if(e.key==='Enter')search()};
 $('q').oninput=render;
 (async()=>{try{db=await open();songs=(await all('songs')).sort((a,b)=>(a.order??a.added)-(b.order??b.added));lists=await all('lists')}catch(e){db=null;note('This browser is blocking storage, so songs will be gone when you close the page.')}render()})();
 </script>
