@@ -52,10 +52,25 @@ dialog label.pick{display:block;position:relative;background:var(--bg);border-ra
 dialog label.pick input{position:absolute;inset:0;opacity:0;margin:0;padding:0}
 dialog label.check{display:flex;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
 dialog label.check input{width:20px;height:20px;margin:0;flex:none;accent-color:var(--ink)}
+/* customization */
+:root{--accent:#f2f2f2;--onaccent:#000;--shape:8px;--row:8px}
+body{background:var(--bg) center/cover no-repeat;font-family:var(--font,-apple-system,system-ui,sans-serif)}
+h1{font-family:inherit;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.add,.pill.on,#play{background:var(--accent);color:var(--onaccent)}
+#seek{accent-color:var(--accent)}
+.row.playing .t div:first-child,.fav.on,#ctl .mode.on{color:var(--accent)}
+.art{border-radius:var(--shape)}.song{padding:var(--row) 0}
+#player{background:var(--bg)}
+.head{display:flex;gap:8px;align-items:center}
+.swatches{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 10px}
+dialog .swatches button{width:40px;height:40px;margin:0;padding:0;border-radius:50%;border:2px solid var(--line)}
+dialog .swatches button[aria-pressed=true]{border:3px solid #fff;box-shadow:0 0 0 2px #000 inset}
+dialog select,dialog input[type=color]{display:block;width:100%;box-sizing:border-box;background:var(--bg);border:0;border-radius:10px;padding:10px;margin-top:6px;min-height:42px}
+dialog .opt{display:block;margin-top:12px;font-size:14px;color:var(--dim)}
 </style>
 </head><body>
 <div id="app">
-<header><h1>Pocket Jukebox</h1><label class="add">+ Add music<input id="file" type="file" multiple accept="audio/*,.mp3,.m4a,.aac,.wav,.flac"></label></header>
+<header><h1 id="name">Pocket Jukebox</h1><div class="head"><button id="custom" class="pill" aria-label="Customize">⚙︎</button><label class="add">+ Add music<input id="file" type="file" multiple accept="audio/*,.mp3,.m4a,.aac,.wav,.flac"></label></div></header>
 <div id="tools"><input id="q" type="search" placeholder="Search songs or artists" aria-label="Search"><div id="chips"></div><div id="note" role="status"></div></div>
 <main id="list"></main>
 <div id="player">
@@ -96,7 +111,8 @@ $('file').onchange=async e=>{const files=[...e.target.files];e.target.value='';l
 
 function shown(){const q=$('q').value.toLowerCase();let a=songs;
   if(view==='fav')a=a.filter(s=>s.fav);else if(view!=='all'){const l=lists.find(x=>x.id===view);a=l?l.ids.map(i=>songs.find(s=>s.id===i)).filter(Boolean):[]}
-  return a.filter(s=>(s.title+' '+s.artist).toLowerCase().includes(q))}
+  a=a.filter(s=>(s.title+' '+s.artist).toLowerCase().includes(q));
+  if(!lists.some(l=>l.id===view)){if(look.sort==='new')a=[...a].reverse();else if(look.sort!=='old')a=[...a].sort((x,y)=>x[look.sort].localeCompare(y[look.sort]))}return a}
 function coverFor(s,ctx){const own=lists.find(l=>l.id===ctx&&l.art&&l.ids.includes(s.id));if(own)return own.art;
   const l=lists.filter(l=>l.art&&l.ids.includes(s.id)).pop();return l?l.art:s.art}
 function artEl(s,ctx=view){const src=coverFor(s,ctx);if(src){const i=el('img','art');i.src=src;i.alt='';return i}return el('div','art','♪')}
@@ -117,8 +133,8 @@ function render(){
     const o=el('button','','⋯');o.setAttribute('aria-label','Song options');o.onclick=()=>menu(s);r.append(m,f,o);box.append(r)}}
 
 function sheet(title,items){const d=$('dlg');d.replaceChildren(el('strong','',title));for(const [n,fn] of [...items,['Cancel',()=>{}]]){const b=el('button','',n);b.onclick=()=>{d.close();fn()};d.append(b)}d.showModal()}
-function shrink(file){return new Promise((res,rej)=>{const u=URL.createObjectURL(file),i=new Image();
-  i.onload=()=>{const n=Math.min(i.width,i.height),c=document.createElement('canvas');c.width=c.height=400;c.getContext('2d').drawImage(i,(i.width-n)/2,(i.height-n)/2,n,n,0,0,400,400);URL.revokeObjectURL(u);res(c.toDataURL('image/jpeg',.85))};
+function shrink(file,size=400){return new Promise((res,rej)=>{const u=URL.createObjectURL(file),i=new Image();
+  i.onload=()=>{const n=Math.min(i.width,i.height),c=document.createElement('canvas');c.width=c.height=size;c.getContext('2d').drawImage(i,(i.width-n)/2,(i.height-n)/2,n,n,0,0,size,size);URL.revokeObjectURL(u);res(c.toDataURL('image/jpeg',.85))};
   i.onerror=()=>{URL.revokeObjectURL(u);rej()};i.src=u})}
 function form(title,nodes,okText,ok){const d=$('dlg'),b=el('button','',okText),x=el('button','','Cancel');b.onclick=()=>{if(ok()!==false){d.close();render()}};x.onclick=()=>d.close();
   d.replaceChildren(el('strong','',title),...nodes,b,x);if(!d.open)d.showModal()}
@@ -164,6 +180,31 @@ au.onerror=()=>{if(au.getAttribute('src'))note('This file type could not be play
 au.ontimeupdate=()=>{$('seek').value=au.duration?au.currentTime/au.duration*1000:0;$('cur').textContent=fmt(au.currentTime);$('dur').textContent=fmt(au.duration)};
 $('seek').oninput=e=>{if(au.duration)au.currentTime=e.target.value/1000*au.duration};
 if('mediaSession' in navigator)for(const [a,f] of [['play',()=>au.play()],['pause',()=>au.pause()],['nexttrack',()=>step(1)],['previoustrack',back]]){try{navigator.mediaSession.setActionHandler(a,f)}catch(e){}}
+const BG={Black:'#000000',Charcoal:'#141414',Navy:'#07101f',Plum:'#170a1c',Forest:'#06140d'},AC=['#f2f2f2','#1ed760','#32d5ff','#8f7bff','#ff5fb0','#ff5a4d','#ffb020'];
+const DEF={name:'Pocket Jukebox',accent:'#f2f2f2',bg:'#000000',photo:null,font:'clean',shape:'8px',row:'8px',sort:'old'};
+let look={...DEF};try{look={...DEF,...JSON.parse(localStorage.getItem('look')||'{}')}}catch(e){}
+const FONTS={clean:'-apple-system,system-ui,sans-serif',round:'ui-rounded,-apple-system,system-ui,sans-serif',serif:'ui-serif,Georgia,serif',mono:'ui-monospace,Menlo,monospace'};
+function apply(){const r=document.documentElement.style,n=parseInt(look.accent.slice(1),16),light=((n>>16)*299+((n>>8)&255)*587+(n&255)*114)/1000>130;
+  r.setProperty('--accent',look.accent);r.setProperty('--onaccent',light?'#000':'#fff');r.setProperty('--bg',look.bg);r.setProperty('--font',FONTS[look.font]);r.setProperty('--shape',look.shape);r.setProperty('--row',look.row);
+  document.body.style.backgroundImage=look.photo?'linear-gradient(#000b,#000b),url('+look.photo+')':'';document.documentElement.style.backgroundColor=look.bg;$('name').textContent=look.name}
+function keep(){apply();try{localStorage.setItem('look',JSON.stringify(look))}catch(e){note('That setting could not be saved. Try a different photo.')}}
+function customize(){const d=$('dlg'),out=[el('strong','','Make it yours')];
+  const label=t=>out.push(el('span','opt',t));
+  const swatches=(key,map)=>{const w=el('div','swatches');for(const [n,c] of map){const b=el('button');b.type='button';b.style.background=c;b.setAttribute('aria-label',n);b.setAttribute('aria-pressed',look[key]===c);b.onclick=()=>{look[key]=c;keep();[...w.children].forEach(x=>x.setAttribute('aria-pressed',x===b))};w.append(b)}out.push(w)};
+  const pickOne=(title,key,opts)=>{label(title);const x=el('select');x.setAttribute('aria-label',title);for(const [v,t] of opts){const o=el('option','',t);o.value=v;x.append(o)}x.value=look[key];x.onchange=()=>{look[key]=x.value;keep();render()};out.push(x)};
+  label('App name');const nm=field(look.name,'App name');nm.oninput=()=>{look.name=nm.value.trim()||DEF.name;keep()};out.push(nm);
+  label('Accent color');swatches('accent',AC.map(c=>['Accent '+c,c]));
+  label('Or mix your own accent');const c=el('input');c.type='color';c.value=look.accent;c.setAttribute('aria-label','Custom accent color');c.oninput=()=>{look.accent=c.value;keep()};out.push(c);
+  label('Background color');swatches('bg',Object.entries(BG));
+  label('Background photo');const pick=el('label','pick'),f=el('input');f.type='file';f.accept='image/*';const t=el('span','','Choose a photo');pick.append(t,f);f.onchange=async()=>{if(!f.files[0])return;try{look.photo=await shrink(f.files[0],900);keep();t.textContent='Photo set. Tap to change.'}catch(e){t.textContent='That photo would not open.'}};out.push(pick);
+  const no=el('button','','Remove background photo');no.onclick=()=>{look.photo=null;keep();t.textContent='Choose a photo'};out.push(no);
+  pickOne('Font','font',[['clean','Clean'],['round','Rounded'],['serif','Classic'],['mono','Typewriter']]);
+  pickOne('Cover shape','shape',[['8px','Soft square'],['0px','Sharp square'],['50%','Circle']]);
+  pickOne('Song spacing','row',[['8px','Roomy'],['2px','Compact']]);
+  pickOne('Sort songs','sort',[['old','Oldest first'],['new','Newest first'],['title','Song name'],['artist','Artist']]);
+  const reset=el('button','','Reset to default'),done=el('button','','Done');reset.onclick=()=>{look={...DEF};keep();render();d.close()};done.onclick=()=>d.close();out.push(reset,done);
+  d.replaceChildren(...out);d.showModal()}
+$('custom').onclick=customize;apply();
 $('q').oninput=render;
 (async()=>{try{db=await open();songs=(await all('songs')).sort((a,b)=>a.added-b.added);lists=await all('lists')}catch(e){db=null;note('This browser is blocking storage, so songs will be gone when you close the page.')}render()})();
 </script>
